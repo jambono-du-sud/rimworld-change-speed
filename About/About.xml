@@ -4,5 +4,12 @@
   <author>jambono-du-sud</author>
   <packageId>jambono.rimworld.changespeed</packageId>
   <supportedVersions><li>1.6</li></supportedVersions>
+  <modDependencies>
+    <li>
+      <packageId>brrainz.harmony</packageId>
+      <displayName>Harmony</displayName>
+      <steamWorkshopUrl>https://steamcommunity.com/sharedfiles/filedetails/?id=2009463077</steamWorkshopUrl>
+    </li>
+  </modDependencies>
   <description>Adds an extra configurable speed toggle to the time controls. It advances additional simulation ticks and has no configured upper speed limit.</description>
 </ModMetaData>
