@@ -17,7 +17,9 @@ jobs:
         run: |
           mkdir -p package/ChangeSpeed/1.6/Assemblies
           cp About/About.xml package/ChangeSpeed/
-          cp bin/ChangeSpeed.dll package/ChangeSpeed/1.6/Assemblies/
+          DLL=$(find bin -name ChangeSpeed.dll -type f | head -n 1)
+          test -n "$DLL"
+          cp "$DLL" package/ChangeSpeed/1.6/Assemblies/
           cp README.md package/ChangeSpeed/
           cd package
           zip -r ../ChangeSpeed.zip ChangeSpeed
