@@ -1,4 +1,4 @@
-using System;
+using System.Globalization;
 using HarmonyLib;
 using RimWorld;
 using UnityEngine;
@@ -12,7 +12,7 @@ namespace ChangeSpeed
         public override void ExposeData()
         {
             Scribe_Values.Look(ref multiplier, "multiplier", 10f);
-            multiplier = Mathf.Clamp(multiplier, 1f, 1000000f);
+            if (float.IsNaN(multiplier) || multiplier < 1f) multiplier = 1f;
         }
     }
 
@@ -29,9 +29,14 @@ namespace ChangeSpeed
         {
             Listing_Standard listing = new Listing_Standard();
             listing.Begin(inRect);
-            listing.Label("Extra speed multiplier: " + Settings.multiplier.ToString("0.##") + "x");
-            Settings.multiplier = listing.Slider(Settings.multiplier, 1f, 1000000f);
-            listing.Label("The extra-speed button runs additional game ticks per update. Very high values can freeze or crash the game.");
+            listing.Label("Extra speed multiplier (x): " + Settings.multiplier.ToString("0.##"));
+            Settings.multiplier = listing.Slider(Settings.multiplier, 1f, 1000f);
+            listing.Label("Enter a larger value for speeds above the slider range:");
+            Rect field = listing.GetRect(30f);
+            string raw = Widgets.TextField(field, Settings.multiplier.ToString("R", CultureInfo.InvariantCulture));
+            if (float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed) && !float.IsNaN(parsed) && parsed >= 1f)
+                Settings.multiplier = parsed;
+            listing.Label("No gameplay speed ceiling is applied. Extreme values can make the game unresponsive or crash.");
             listing.End();
             base.DoSettingsWindowContents(inRect);
         }
@@ -47,8 +52,9 @@ namespace ChangeSpeed
             runningExtra = true;
             try
             {
-                int extra = Mathf.Clamp(Mathf.CeilToInt(ChangeSpeedMod.Settings.multiplier) - 1, 0, 1000000);
-                for (int i = 0; i < extra; i++)
+                // One normal tick has already happened. Run the remaining ticks synchronously.
+                // Deliberately no per-frame/FPS ceiling: very large values can stall the main thread.
+                for (double i = 1d; i < ChangeSpeedMod.Settings.multiplier; i += 1d)
                 {
                     if (Current.Game == null) break;
                     __instance.DoSingleTick();
@@ -58,29 +64,20 @@ namespace ChangeSpeed
         }
     }
 
-    [StaticConstructorOnStartup]
-    public static class ExtraSpeedButton
-    {
-        public static bool Enabled;
-        private static readonly Texture2D Icon = ContentFinder<Texture2D>.Get("UI/Commands/DesirePower", false);
-        static ExtraSpeedButton() { LongEventHandler.ExecuteWhenFinished(AddButton); }
-        private static void AddButton()
-        {
-            // The button is injected into the time controls by drawing alongside the existing speed controls.
-            Log.Message("[Change Speed] Loaded. Extra-speed toggle is available through the time-control gizmo patch.");
-        }
-    }
-
     [HarmonyPatch(typeof(TimeControls), "DoTimeControlsGUI")]
     public static class TimeControlsPatch
     {
         public static void Postfix()
         {
-            // Draw a compact toggle adjacent to the vanilla time controls.
-            Rect rect = new Rect(UI.screenWidth - 250f, UI.screenHeight - 38f, 62f, 28f);
+            Rect rect = new Rect(UI.screenWidth - 250f, UI.screenHeight - 38f, 78f, 28f);
             string label = ExtraSpeedButton.Enabled ? "FAST ON" : "FAST x" + ChangeSpeedMod.Settings.multiplier.ToString("0.#");
             if (Widgets.ButtonText(rect, label)) ExtraSpeedButton.Enabled = !ExtraSpeedButton.Enabled;
-            if (Mouse.IsOver(rect)) TooltipHandler.TipRegion(rect, "Toggle additional game ticks. Configure the multiplier in Mod Settings.");
+            if (Mouse.IsOver(rect)) TooltipHandler.TipRegion(rect, "Toggle additional simulation ticks. Configure the multiplier in Mod Settings.");
         }
+    }
+
+    public static class ExtraSpeedButton
+    {
+        public static bool Enabled;
     }
 }
