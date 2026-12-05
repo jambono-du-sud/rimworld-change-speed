@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ModMetaData>
+  <name>Change Speed</name>
+  <author>jambono-du-sud</author>
+  <packageId>jambono.rimworld.changespeed</packageId>
+  <supportedVersions><li>1.6</li></supportedVersions>
+  <description>Adds an extra configurable speed toggle to the time controls. It advances additional simulation ticks and has no configured upper speed limit.</description>
+</ModMetaData>
