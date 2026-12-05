@@ -12,7 +12,7 @@ namespace ChangeSpeed
         public override void ExposeData()
         {
             Scribe_Values.Look(ref multiplier, "multiplier", 10f);
-            if (float.IsNaN(multiplier) || multiplier < 1f) multiplier = 1f;
+            if (float.IsNaN(multiplier) || float.IsInfinity(multiplier) || multiplier < 1f) multiplier = 1f;
         }
     }
 
@@ -34,7 +34,7 @@ namespace ChangeSpeed
             listing.Label("Enter a larger value for speeds above the slider range:");
             Rect field = listing.GetRect(30f);
             string raw = Widgets.TextField(field, Settings.multiplier.ToString("R", CultureInfo.InvariantCulture));
-            if (float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed) && !float.IsNaN(parsed) && parsed >= 1f)
+            if (float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed) && !float.IsNaN(parsed) && !float.IsInfinity(parsed) && parsed >= 1f)
                 Settings.multiplier = parsed;
             listing.Label("No gameplay speed ceiling is applied. Extreme values can make the game unresponsive or crash.");
             listing.End();
