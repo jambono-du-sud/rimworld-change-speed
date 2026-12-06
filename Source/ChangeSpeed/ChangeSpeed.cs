@@ -11,6 +11,7 @@ namespace ChangeSpeed
 {
     public class ChangeSpeedSettings : ModSettings
     {
+        private const float MaxMultiplier = 1000000000000f;
         public float multiplier = 200f;
 
         public override void ExposeData()
@@ -18,12 +19,13 @@ namespace ChangeSpeed
             Scribe_Values.Look(ref multiplier, "multiplier", 200f);
             multiplier = Mathf.Clamp(
                 float.IsNaN(multiplier) || float.IsInfinity(multiplier) ? 2f : multiplier,
-                1f, 1000000f);
+                1f, MaxMultiplier);
         }
     }
 
     public class ChangeSpeedMod : Mod
     {
+        private const float MaxMultiplier = 1000000000000f;
         public static ChangeSpeedSettings Settings;
 
         public ChangeSpeedMod(ModContentPack content) : base(content)
@@ -42,22 +44,22 @@ namespace ChangeSpeed
 
             listing.Label("FAST (button 2) speed: x" + Settings.multiplier.ToString("N0", CultureInfo.InvariantCulture));
 
-            // Logarithmic slider: every position represents a power of ten.
-            float exponent = Mathf.Log10(Mathf.Clamp(Settings.multiplier, 1f, 1000000f));
-            float newExponent = listing.Slider(exponent, 0f, 6f);
+            // Logarithmic slider spanning twelve orders of magnitude.
+            float exponent = Mathf.Log10(Mathf.Clamp(Settings.multiplier, 1f, MaxMultiplier));
+            float newExponent = listing.Slider(exponent, 0f, 12f);
             if (!Mathf.Approximately(exponent, newExponent))
                 Settings.multiplier = Mathf.Pow(10f, newExponent);
 
-            listing.Label("Exact multiplier (1 to 1,000,000):");
+            listing.Label("Exact multiplier (1 to 1,000,000,000,000):");
             Rect field = listing.GetRect(30f);
             string raw = Widgets.TextField(field, Settings.multiplier.ToString("0.##", CultureInfo.InvariantCulture));
             if (float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed)
                 && !float.IsNaN(parsed) && !float.IsInfinity(parsed))
-                Settings.multiplier = Mathf.Clamp(parsed, 1f, 1000000f);
+                Settings.multiplier = Mathf.Clamp(parsed, 1f, MaxMultiplier);
 
             listing.Label("Click the vanilla speed button 2. The display beside the time controls shows the active multiplier.");
             listing.Label("Freeze protection: if one game update takes more than 8 seconds, extra ticks are aborted and the setting is reset to x2.");
-            listing.Label("A hard operating-system/game lockup cannot be repaired by a mod; the watchdog can only act when the game loop gets control again.");
+            listing.Label("At extreme speeds the game may hit the 8-second protection and reset to x2. A hard operating-system/game lockup cannot be repaired by a mod.");
             listing.End();
             base.DoSettingsWindowContents(inRect);
         }
