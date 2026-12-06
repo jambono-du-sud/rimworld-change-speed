@@ -57,7 +57,7 @@ namespace ChangeSpeed
                 && !float.IsNaN(parsed) && !float.IsInfinity(parsed))
                 Settings.multiplier = Mathf.Clamp(parsed, 1f, MaxMultiplier);
 
-            listing.Label("Click the vanilla speed button 2. The display beside the time controls shows the active multiplier.");
+            listing.Label("Click the vanilla speed button 2 to use this multiplier.");
             listing.Label("Freeze protection: if one game update takes more than 8 seconds, extra ticks are aborted and the setting is reset to x2.");
             listing.Label("At extreme speeds the game may hit the 8-second protection and reset to x2. A hard operating-system/game lockup cannot be repaired by a mod.");
             listing.End();
@@ -147,26 +147,6 @@ namespace ChangeSpeed
         public static bool Prefix()
         {
             return !FreezeWatchdog.AbortRequested;
-        }
-    }
-
-    // A persistent, high-contrast readout makes the custom speed obvious in-game.
-    [HarmonyPatch(typeof(TimeControls), "DoTimeControlsGUI")]
-    public static class SpeedReadoutPatch
-    {
-        public static void Postfix()
-        {
-            Rect rect = new Rect(UI.screenWidth - 430f, UI.screenHeight - 72f, 190f, 30f);
-            Widgets.DrawBoxSolid(rect, new Color(0.04f, 0.04f, 0.04f, 0.9f));
-            GameFont oldFont = Text.Font;
-            Text.Font = GameFont.Small;
-            string label = FreezeWatchdog.AbortRequested
-                ? "SPEED RESETTING..."
-                : "SPEED 2 = x" + ChangeSpeedMod.Settings.multiplier.ToString("N0", CultureInfo.InvariantCulture);
-            Widgets.Label(rect.ContractedBy(4f), label);
-            Text.Font = oldFont;
-            if (Mouse.IsOver(rect))
-                TooltipHandler.TipRegion(rect, "The vanilla speed-2 button uses this multiplier.");
         }
     }
 }
