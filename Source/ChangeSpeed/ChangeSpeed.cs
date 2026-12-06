@@ -1,4 +1,7 @@
+using System;
+using System.Diagnostics;
 using System.Globalization;
+using System.Threading;
 using HarmonyLib;
 using RimWorld;
 using UnityEngine;
@@ -13,8 +16,9 @@ namespace ChangeSpeed
         public override void ExposeData()
         {
             Scribe_Values.Look(ref multiplier, "multiplier", 200f);
-            if (float.IsNaN(multiplier) || float.IsInfinity(multiplier) || multiplier < 1f)
-                multiplier = 1f;
+            multiplier = Mathf.Clamp(
+                float.IsNaN(multiplier) || float.IsInfinity(multiplier) ? 2f : multiplier,
+                1f, 1000000f);
         }
     }
 
@@ -25,6 +29,7 @@ namespace ChangeSpeed
         public ChangeSpeedMod(ModContentPack content) : base(content)
         {
             Settings = GetSettings<ChangeSpeedSettings>();
+            FreezeWatchdog.Start();
             new Harmony("jambono.rimworld.changespeed").PatchAll();
         }
 
@@ -35,29 +40,30 @@ namespace ChangeSpeed
             Listing_Standard listing = new Listing_Standard();
             listing.Begin(inRect);
 
-            listing.Label("Vanilla speed 2 multiplier: x" + Settings.multiplier.ToString("0.##"));
-            if (Settings.multiplier <= 1000f)
-                Settings.multiplier = listing.Slider(Settings.multiplier, 1f, 1000f);
-            else
-                listing.Label("Current value is above the slider range.");
+            listing.Label("FAST (button 2) speed: x" + Settings.multiplier.ToString("N0", CultureInfo.InvariantCulture));
 
-            listing.Label("Exact multiplier (you can enter 200, 1000, or a larger value):");
+            // Logarithmic slider: every position represents a power of ten.
+            float exponent = Mathf.Log10(Mathf.Clamp(Settings.multiplier, 1f, 1000000f));
+            float newExponent = listing.Slider(exponent, 0f, 6f);
+            if (!Mathf.Approximately(exponent, newExponent))
+                Settings.multiplier = Mathf.Pow(10f, newExponent);
+
+            listing.Label("Exact multiplier (1 to 1,000,000):");
             Rect field = listing.GetRect(30f);
-            string raw = Widgets.TextField(field, Settings.multiplier.ToString("R", CultureInfo.InvariantCulture));
+            string raw = Widgets.TextField(field, Settings.multiplier.ToString("0.##", CultureInfo.InvariantCulture));
             if (float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed)
-                && !float.IsNaN(parsed) && !float.IsInfinity(parsed) && parsed >= 1f)
-                Settings.multiplier = parsed;
+                && !float.IsNaN(parsed) && !float.IsInfinity(parsed))
+                Settings.multiplier = Mathf.Clamp(parsed, 1f, 1000000f);
 
-            listing.Label("Click the game's normal speed-2 button to use this multiplier. Other speed buttons are unchanged.");
-            listing.Label("There is no configured upper limit. Very high values can make the game freeze or become unresponsive.");
+            listing.Label("Click the vanilla speed button 2. The display beside the time controls shows the active multiplier.");
+            listing.Label("Freeze protection: if one game update takes more than 8 seconds, extra ticks are aborted and the setting is reset to x2.");
+            listing.Label("A hard operating-system/game lockup cannot be repaired by a mod; the watchdog can only act when the game loop gets control again.");
             listing.End();
             base.DoSettingsWindowContents(inRect);
         }
     }
 
-    // Replace the game's normal Fast (the button labelled 2) tick-rate multiplier.
-    // The vanilla TickManager still runs every simulation system and retains its normal
-    // pause / forced-normal-speed behaviour.
+    // Replaces the vanilla Fast (button 2) tick-rate multiplier.
     [HarmonyPatch(typeof(TickManager), "get_TickRateMultiplier")]
     public static class FastSpeedMultiplierPatch
     {
@@ -65,13 +71,100 @@ namespace ChangeSpeed
         {
             if (__instance.CurTimeSpeed != TimeSpeed.Fast)
                 return;
-
             if (__instance.slower != null && __instance.slower.ForcedNormalSpeed)
                 return;
 
-            float configured = ChangeSpeedMod.Settings.multiplier;
-            if (!float.IsNaN(configured) && !float.IsInfinity(configured) && configured >= 1f)
-                __result = configured;
+            __result = FreezeWatchdog.AbortRequested ? 2f : ChangeSpeedMod.Settings.multiplier;
+        }
+    }
+
+    // A background timer can notice that the main game update has stopped advancing.
+    // It never touches Unity/RimWorld objects; it only raises a thread-safe flag.
+    public static class FreezeWatchdog
+    {
+        private const double TimeoutSeconds = 8.0;
+        private static long lastUpdateTimestamp;
+        private static int monitoring;
+        private static int abortRequested;
+        private static Timer timer;
+
+        public static bool AbortRequested => Volatile.Read(ref abortRequested) != 0;
+
+        public static void Start()
+        {
+            timer = new Timer(Check, null, 1000, 1000);
+        }
+
+        public static void MarkUpdateStarted()
+        {
+            Interlocked.Exchange(ref lastUpdateTimestamp, Stopwatch.GetTimestamp());
+            Volatile.Write(ref monitoring, 1);
+        }
+
+        private static void Check(object state)
+        {
+            if (Volatile.Read(ref monitoring) == 0)
+                return;
+
+            long last = Interlocked.Read(ref lastUpdateTimestamp);
+            double elapsed = (Stopwatch.GetTimestamp() - last) / (double)Stopwatch.Frequency;
+            if (elapsed > TimeoutSeconds)
+                Interlocked.Exchange(ref abortRequested, 1);
+        }
+
+        public static void ResetAfterSlowUpdate()
+        {
+            if (!AbortRequested)
+                return;
+
+            ChangeSpeedMod.Settings.multiplier = 2f;
+            Interlocked.Exchange(ref abortRequested, 0);
+            Interlocked.Exchange(ref lastUpdateTimestamp, Stopwatch.GetTimestamp());
+        }
+    }
+
+    // Heartbeat at the beginning of each game update. If an update stalls, the watchdog
+    // causes subsequent DoSingleTick calls in that update to be skipped.
+    [HarmonyPatch(typeof(TickManager), "TickManagerUpdate")]
+    public static class TickManagerUpdateWatchdogPatch
+    {
+        public static void Prefix()
+        {
+            FreezeWatchdog.MarkUpdateStarted();
+        }
+
+        public static void Postfix()
+        {
+            FreezeWatchdog.ResetAfterSlowUpdate();
+        }
+    }
+
+    [HarmonyPatch(typeof(TickManager), "DoSingleTick")]
+    public static class StopTicksAfterFreezePatch
+    {
+        public static bool Prefix()
+        {
+            return !FreezeWatchdog.AbortRequested;
+        }
+    }
+
+    // A persistent, high-contrast readout makes the custom speed obvious in-game.
+    [HarmonyPatch(typeof(TimeControls), "DoTimeControlsGUI")]
+    public static class SpeedReadoutPatch
+    {
+        public static void Postfix()
+        {
+            Rect rect = new Rect(UI.screenWidth - 430f, UI.screenHeight - 72f, 190f, 30f);
+            Widgets.DrawBoxSolid(rect, new Color(0.04f, 0.04f, 0.04f, 0.9f));
+            GameFont oldFont = Text.Font;
+            Text.Font = GameFont.Small;
+            string label = FreezeWatchdog.AbortRequested
+                ? "SPEED RESETTING..."
+                : "SPEED 2 = x" + ChangeSpeedMod.Settings.multiplier.ToString("N0", CultureInfo.InvariantCulture);
+            Widgets.Label(rect.ContractedBy(4f), label);
+            Text.Font = oldFont;
+            if (Mouse.IsOver(rect))
+                TooltipHandler.TipRegion(rect, "The vanilla speed-2 button uses this multiplier.");
         }
     }
 }
