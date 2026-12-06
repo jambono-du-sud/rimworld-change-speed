@@ -8,76 +8,70 @@ namespace ChangeSpeed
 {
     public class ChangeSpeedSettings : ModSettings
     {
-        public float multiplier = 10f;
+        public float multiplier = 200f;
+
         public override void ExposeData()
         {
-            Scribe_Values.Look(ref multiplier, "multiplier", 10f);
-            if (float.IsNaN(multiplier) || float.IsInfinity(multiplier) || multiplier < 1f) multiplier = 1f;
+            Scribe_Values.Look(ref multiplier, "multiplier", 200f);
+            if (float.IsNaN(multiplier) || float.IsInfinity(multiplier) || multiplier < 1f)
+                multiplier = 1f;
         }
     }
 
     public class ChangeSpeedMod : Mod
     {
         public static ChangeSpeedSettings Settings;
+
         public ChangeSpeedMod(ModContentPack content) : base(content)
         {
             Settings = GetSettings<ChangeSpeedSettings>();
             new Harmony("jambono.rimworld.changespeed").PatchAll();
         }
+
         public override string SettingsCategory() => "Change Speed";
+
         public override void DoSettingsWindowContents(Rect inRect)
         {
             Listing_Standard listing = new Listing_Standard();
             listing.Begin(inRect);
-            listing.Label("Extra speed multiplier (x): " + Settings.multiplier.ToString("0.##"));
-            Settings.multiplier = listing.Slider(Settings.multiplier, 1f, 1000f);
-            listing.Label("Enter a larger value for speeds above the slider range:");
+
+            listing.Label("Vanilla speed 2 multiplier: x" + Settings.multiplier.ToString("0.##"));
+            if (Settings.multiplier <= 1000f)
+                Settings.multiplier = listing.Slider(Settings.multiplier, 1f, 1000f);
+            else
+                listing.Label("Current value is above the slider range.");
+
+            listing.Label("Exact multiplier (you can enter 200, 1000, or a larger value):");
             Rect field = listing.GetRect(30f);
             string raw = Widgets.TextField(field, Settings.multiplier.ToString("R", CultureInfo.InvariantCulture));
-            if (float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed) && !float.IsNaN(parsed) && !float.IsInfinity(parsed) && parsed >= 1f)
+            if (float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed)
+                && !float.IsNaN(parsed) && !float.IsInfinity(parsed) && parsed >= 1f)
                 Settings.multiplier = parsed;
-            listing.Label("No gameplay speed ceiling is applied. Extreme values can make the game unresponsive or crash.");
+
+            listing.Label("Click the game's normal speed-2 button to use this multiplier. Other speed buttons are unchanged.");
+            listing.Label("There is no configured upper limit. Very high values can make the game freeze or become unresponsive.");
             listing.End();
             base.DoSettingsWindowContents(inRect);
         }
     }
 
-    [HarmonyPatch(typeof(TickManager), "DoSingleTick")]
-    public static class TickManagerExtraTicksPatch
+    // Replace the game's normal Fast (the button labelled 2) tick-rate multiplier.
+    // The vanilla TickManager still runs every simulation system and retains its normal
+    // pause / forced-normal-speed behaviour.
+    [HarmonyPatch(typeof(TickManager), "get_TickRateMultiplier")]
+    public static class FastSpeedMultiplierPatch
     {
-        private static bool runningExtra;
-        public static void Postfix(TickManager __instance)
+        public static void Postfix(TickManager __instance, ref float __result)
         {
-            if (runningExtra || !ExtraSpeedButton.Enabled || Current.Game == null) return;
-            runningExtra = true;
-            try
-            {
-                // One normal tick has already happened. Run the remaining ticks synchronously.
-                // Deliberately no per-frame/FPS ceiling: very large values can stall the main thread.
-                for (double i = 1d; i < ChangeSpeedMod.Settings.multiplier; i += 1d)
-                {
-                    if (Current.Game == null) break;
-                    __instance.DoSingleTick();
-                }
-            }
-            finally { runningExtra = false; }
-        }
-    }
+            if (__instance.CurTimeSpeed != TimeSpeed.Fast)
+                return;
 
-    [HarmonyPatch(typeof(TimeControls), "DoTimeControlsGUI")]
-    public static class TimeControlsPatch
-    {
-        public static void Postfix()
-        {
-            Rect rect = new Rect(UI.screenWidth - 250f, UI.screenHeight - 38f, 78f, 28f);
-            string label = ExtraSpeedButton.Enabled ? "FAST ON" : "FAST x" + ChangeSpeedMod.Settings.multiplier.ToString("0.#");
-            if (Widgets.ButtonText(rect, label)) ExtraSpeedButton.Enabled = !ExtraSpeedButton.Enabled;
-            if (Mouse.IsOver(rect)) TooltipHandler.TipRegion(rect, "Toggle additional simulation ticks. Configure the multiplier in Mod Settings.");
-        }
-    }
+            if (__instance.slower != null && __instance.slower.ForcedNormalSpeed)
+                return;
 
-    public static class ExtraSpeedButton
-    {
-        public static bool Enabled;
+            float configured = ChangeSpeedMod.Settings.multiplier;
+            if (!float.IsNaN(configured) && !float.IsInfinity(configured) && configured >= 1f)
+                __result = configured;
+        }
     }
 }
