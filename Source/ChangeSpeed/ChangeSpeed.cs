@@ -88,18 +88,12 @@ namespace ChangeSpeed
         private static readonly object Sync = new object();
         private static long lastUpdateTimestamp;
         private static bool monitoring;
-        private static bool abortRequested;
+        private static int abortRequested;
         private static bool started;
         private static Timer timer;
 
-        public static bool AbortRequested
-        {
-            get
-            {
-                lock (Sync)
-                    return abortRequested;
-            }
-        }
+        // This property is read for every attempted game tick, so keep it lock-free.
+        public static bool AbortRequested => Volatile.Read(ref abortRequested) != 0;
 
         public static void Start()
         {
@@ -128,7 +122,7 @@ namespace ChangeSpeed
         {
             lock (Sync)
             {
-                if (!monitoring || abortRequested)
+                if (!monitoring || Volatile.Read(ref abortRequested) != 0)
                     return;
 
                 double elapsed =
@@ -136,7 +130,7 @@ namespace ChangeSpeed
                     / (double)Stopwatch.Frequency;
 
                 if (elapsed > TimeoutSeconds)
-                    abortRequested = true;
+                    Volatile.Write(ref abortRequested, 1);
             }
         }
 
@@ -146,13 +140,13 @@ namespace ChangeSpeed
             {
                 monitoring = false;
 
-                if (!abortRequested)
+                if (Volatile.Read(ref abortRequested) == 0)
                     return;
 
                 // Preserve the existing fallback behavior after a genuinely
                 // overlong game update.
                 ChangeSpeedMod.Settings.multiplier = 2f;
-                abortRequested = false;
+                Volatile.Write(ref abortRequested, 0);
             }
         }
     }
