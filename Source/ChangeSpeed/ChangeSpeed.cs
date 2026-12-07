@@ -11,7 +11,7 @@ namespace ChangeSpeed
 {
     public class ChangeSpeedSettings : ModSettings
     {
-        private const float MaxMultiplier = 1000000000000f;
+        private const float MaxMultiplier = 1e30f;
         public float multiplier = 200f;
 
         public override void ExposeData()
@@ -25,7 +25,7 @@ namespace ChangeSpeed
 
     public class ChangeSpeedMod : Mod
     {
-        private const float MaxMultiplier = 1000000000000f;
+        private const float MaxMultiplier = 1e30f;
         public static ChangeSpeedSettings Settings;
 
         public ChangeSpeedMod(ModContentPack content) : base(content)
@@ -44,13 +44,13 @@ namespace ChangeSpeed
 
             listing.Label("FAST (button 2) speed: x" + Settings.multiplier.ToString("N0", CultureInfo.InvariantCulture));
 
-            // Logarithmic slider spanning twelve orders of magnitude.
+            // Logarithmic slider spanning thirty orders of magnitude.
             float exponent = Mathf.Log10(Mathf.Clamp(Settings.multiplier, 1f, MaxMultiplier));
-            float newExponent = listing.Slider(exponent, 0f, 12f);
+            float newExponent = listing.Slider(exponent, 0f, 30f);
             if (!Mathf.Approximately(exponent, newExponent))
                 Settings.multiplier = Mathf.Pow(10f, newExponent);
 
-            listing.Label("Exact multiplier (1 to 1,000,000,000,000):");
+            listing.Label("Exact multiplier (1 to 1e30):");
             Rect field = listing.GetRect(30f);
             string raw = Widgets.TextField(field, Settings.multiplier.ToString("0.##", CultureInfo.InvariantCulture));
             if (float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed)
