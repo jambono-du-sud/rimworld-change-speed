@@ -151,14 +151,56 @@ namespace ChangeSpeed
         }
     }
 
-    // Heartbeat at the beginning of each game update. If an update stalls, the watchdog
-    // causes subsequent DoSingleTick calls in that update to be skipped.
+    // Replaces the vanilla frame-time-limited update loop.
+    // Vanilla stops ticking after about 45 ms to protect frame responsiveness.
+    // This version keeps the tick-count limit but removes the elapsed-time limit.
+    // The watchdog still aborts an overlong update after 8 seconds.
     [HarmonyPatch(typeof(TickManager), "TickManagerUpdate")]
     public static class TickManagerUpdateWatchdogPatch
     {
-        public static void Prefix()
+        private static readonly System.Reflection.FieldInfo RealTimeField =
+            AccessTools.Field(typeof(TickManager), "realTimeToTickThrough");
+        private static readonly System.Reflection.MethodInfo CurTimePerTickGetter =
+            AccessTools.PropertyGetter(typeof(TickManager), "CurTimePerTick");
+
+        public static bool Prefix(TickManager __instance)
         {
             FreezeWatchdog.MarkUpdateStarted();
+
+            if (__instance.Paused)
+                return false;
+
+            float curTimePerTick = (float)CurTimePerTickGetter.Invoke(__instance, null);
+            float realTimeToTickThrough = (float)RealTimeField.GetValue(__instance);
+
+            if (Mathf.Abs(Time.deltaTime - curTimePerTick) < curTimePerTick * 0.1f)
+                realTimeToTickThrough += curTimePerTick;
+            else
+                realTimeToTickThrough += Time.deltaTime;
+
+            int num = 0;
+            float tickRateMultiplier = __instance.TickRateMultiplier;
+
+            // Deliberately no vanilla ~45 ms stopwatch cutoff.
+            // Stop only when the requested tick budget is reached, the game pauses,
+            // or the freeze watchdog requests an abort.
+            while (realTimeToTickThrough > 0f
+                && (float)num < tickRateMultiplier * 2f
+                && !FreezeWatchdog.AbortRequested)
+            {
+                __instance.DoSingleTick();
+                realTimeToTickThrough -= curTimePerTick;
+                num++;
+
+                if (__instance.Paused)
+                    break;
+            }
+
+            if (realTimeToTickThrough > 0f)
+                realTimeToTickThrough = 0f;
+
+            RealTimeField.SetValue(__instance, realTimeToTickThrough);
+            return false; // Skip vanilla TickManagerUpdate.
         }
 
         public static void Postfix()
