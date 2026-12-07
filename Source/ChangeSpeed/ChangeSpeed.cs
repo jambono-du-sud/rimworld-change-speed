@@ -85,43 +85,75 @@ namespace ChangeSpeed
     public static class FreezeWatchdog
     {
         private const double TimeoutSeconds = 8.0;
+        private static readonly object Sync = new object();
         private static long lastUpdateTimestamp;
-        private static int monitoring;
-        private static int abortRequested;
+        private static bool monitoring;
+        private static bool abortRequested;
+        private static bool started;
         private static Timer timer;
 
-        public static bool AbortRequested => Volatile.Read(ref abortRequested) != 0;
+        public static bool AbortRequested
+        {
+            get
+            {
+                lock (Sync)
+                    return abortRequested;
+            }
+        }
 
         public static void Start()
         {
-            timer = new Timer(Check, null, 1000, 1000);
+            lock (Sync)
+            {
+                if (started)
+                    return;
+
+                started = true;
+                timer = new Timer(Check, null, 1000, 1000);
+            }
         }
 
+        // Monitoring is active only while TickManagerUpdate is executing.
+        // This prevents an idle or paused game from triggering the watchdog.
         public static void MarkUpdateStarted()
         {
-            Interlocked.Exchange(ref lastUpdateTimestamp, Stopwatch.GetTimestamp());
-            Volatile.Write(ref monitoring, 1);
+            lock (Sync)
+            {
+                lastUpdateTimestamp = Stopwatch.GetTimestamp();
+                monitoring = true;
+            }
         }
 
         private static void Check(object state)
         {
-            if (Volatile.Read(ref monitoring) == 0)
-                return;
+            lock (Sync)
+            {
+                if (!monitoring || abortRequested)
+                    return;
 
-            long last = Interlocked.Read(ref lastUpdateTimestamp);
-            double elapsed = (Stopwatch.GetTimestamp() - last) / (double)Stopwatch.Frequency;
-            if (elapsed > TimeoutSeconds)
-                Interlocked.Exchange(ref abortRequested, 1);
+                double elapsed =
+                    (Stopwatch.GetTimestamp() - lastUpdateTimestamp)
+                    / (double)Stopwatch.Frequency;
+
+                if (elapsed > TimeoutSeconds)
+                    abortRequested = true;
+            }
         }
 
-        public static void ResetAfterSlowUpdate()
+        public static void ResetAfterUpdate()
         {
-            if (!AbortRequested)
-                return;
+            lock (Sync)
+            {
+                monitoring = false;
 
-            ChangeSpeedMod.Settings.multiplier = 2f;
-            Interlocked.Exchange(ref abortRequested, 0);
-            Interlocked.Exchange(ref lastUpdateTimestamp, Stopwatch.GetTimestamp());
+                if (!abortRequested)
+                    return;
+
+                // Preserve the existing fallback behavior after a genuinely
+                // overlong game update.
+                ChangeSpeedMod.Settings.multiplier = 2f;
+                abortRequested = false;
+            }
         }
     }
 
@@ -137,7 +169,7 @@ namespace ChangeSpeed
 
         public static void Postfix()
         {
-            FreezeWatchdog.ResetAfterSlowUpdate();
+            FreezeWatchdog.ResetAfterUpdate();
         }
     }
 
