@@ -8,7 +8,7 @@ Overrides the vanilla **FAST (button 2)** speed with a configurable simulation s
 3. Open **Options > Mod settings > Change Speed** and set the multiplier.
 4. Click the vanilla **FAST (button 2)** time control to use the configured multiplier.
 
-The multiplier can be configured from x1 to x1,000,000,000,000. The slider is logarithmic; use the text field to enter an exact value. Very high values can make the game unresponsive or crash. Simulation remains on the game's main thread and is not parallelized.
+The multiplier can be configured from x1 to x1e30. The slider is logarithmic; use the text field to enter an exact value. Very high values can make the game unresponsive or crash. Simulation remains on the game's main thread and is not parallelized.
 
 ## Freeze protection
 A background watchdog monitors only an active `TickManagerUpdate`. If one update lasts longer than eight seconds, subsequent single-tick calls are skipped and the configured multiplier is reset to x2 when that update returns. Time spent paused or idle in menus is not monitored.
