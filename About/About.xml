@@ -11,5 +11,5 @@
       <steamWorkshopUrl>https://steamcommunity.com/sharedfiles/filedetails/?id=2009463077</steamWorkshopUrl>
     </li>
   </modDependencies>
-  <description>Adds an extra configurable speed toggle to the time controls. It advances additional simulation ticks and has no configured upper speed limit.</description>
+  <description>Configures the vanilla FAST time control with a custom speed multiplier and an active-update freeze watchdog.</description>
 </ModMetaData>
